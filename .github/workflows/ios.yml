@@ -24,6 +24,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.latest.outputs.tag }}
+      tested: ${{ steps.look.outputs.tested }}
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
     steps:
       - id: latest
         env:
@@ -31,6 +36,21 @@ jobs:
         run: |
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[0].tag_name // "v0.2.0"')"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A merged pull request has already been used in the simulators with exactly these files.
+      - id: look
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          tree="$(api "commits/$GITHUB_SHA" .commit.tree.sha)"
+          for head in $(api "commits/$GITHUB_SHA/pulls" '.[] | select(.merged_at != null) | .head.sha'); do
+            passed="$(api "commits/$head/check-runs?per_page=100&app_id=15368" '[.check_runs[] | select((.name | startswith("device-test (")) and .conclusion == "success") | .name] | unique | length')"
+            if [ "$(api "commits/$head" .commit.tree.sha)" = "$tree" ] && [ "$passed" -eq 3 ]; then
+              echo "Tested as $head"
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
 
   build:
     needs: version
@@ -78,13 +98,16 @@ jobs:
         with: { name: ipa, path: fit-entry.ipa, if-no-files-found: error }
 
   device-test:
-    needs: build
+    needs: [version, build]
+    if: needs.version.outputs.tested != 'true'
     strategy:
       fail-fast: false
+      # GitHub drops a job that finds no free Mac within 15 minutes, and that happened to three at once.
+      max-parallel: 1
       matrix:
         device: [ipad, duo, iphone]
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MAESTRO_CLI_NO_ANALYTICS: "true"
       MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
@@ -113,7 +136,9 @@ jobs:
 
   release:
     needs: [version, build, device-test]
-    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      ${{ !cancelled() && github.event_name != 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+      && (needs.device-test.result == 'success' || (needs.device-test.result == 'skipped' && needs.version.outputs.tested == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

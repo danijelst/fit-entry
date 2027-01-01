@@ -56,7 +56,15 @@ def find_device(name):
 
 
 def notify(udid, *args):
-    run("xcrun", "simctl", "spawn", udid, "notifyutil", *args, timeout=60)
+    run("xcrun", "simctl", "spawn", udid, "notifyutil", *args, timeout=180)
+
+
+def settle():
+    """After its first start, a simulator keeps all cores busy for minutes, and then even small commands time out."""
+    end = time.time() + 300
+    while (load := os.getloadavg()[0]) > 2 * os.cpu_count() and time.time() < end:
+        time.sleep(5)
+    print(f"     load {load:.0f} on {os.cpu_count()} cores", flush=True)
 
 
 def enroll(udid):
@@ -109,7 +117,7 @@ def words(folder):
 def flow(udid, key, name):
     folder = f"{OUT}/{key}-{name}"
     try:
-        out = run("maestro", "--device", udid, "test", "--test-output-dir", folder, f"{HERE}/{name}.yaml", timeout=420)
+        out = run("maestro", "--device", udid, "test", "--test-output-dir", folder, f"{HERE}/{name}.yaml", timeout=900)
         for line in out.splitlines():
             if "WARNED" in line:
                 print(f"     {line.strip()}", flush=True)
@@ -162,9 +170,11 @@ def main(app, key):
     udid = find_device(name)
 
     def boot():
-        run("xcrun", "simctl", "bootstatus", udid, "-b", timeout=300)
+        run("xcrun", "simctl", "bootstatus", udid, "-b", timeout=600)
+        settle()
         enroll(udid)
-        run("xcrun", "simctl", "install", udid, app)
+        run("xcrun", "simctl", "install", udid, app, timeout=300)
+        settle()
 
     if part(f"start {name}", boot):
         part("lock", lambda: flow(udid, key, "lock"))
