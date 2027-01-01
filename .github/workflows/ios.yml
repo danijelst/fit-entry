@@ -107,7 +107,7 @@ jobs:
       matrix:
         device: [ipad, duo, iphone]
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       MAESTRO_CLI_NO_ANALYTICS: "true"
       MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"

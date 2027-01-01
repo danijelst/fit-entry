@@ -388,6 +388,7 @@ def main(apk):
     step("restore on a fresh installation, wrong password first")
     adb("push", f"{OUT}/backup.fitentry", "/sdcard/Download/backup.fitentry")
     adb("shell", "pm", "clear", APP)
+    time.sleep(3)  # a second later, Android kills whatever belongs to the old task, even if the app has just started again
     launch()
     find("0 von 19 Sätzen", timeout=60)
     tap("Einstellungen")
