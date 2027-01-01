@@ -167,6 +167,7 @@ def quiet(udid):
 def main(app, key):
     os.makedirs(OUT, exist_ok=True)
     name, flows = DEVICES[key]
+    run("xcrun", "simctl", "shutdown", "all")
     udid = find_device(name)
 
     def boot():
