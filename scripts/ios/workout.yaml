@@ -1,0 +1,29 @@
+appId: com.danijelst.fitentry
+---
+- launchApp
+- extendedWaitUntil: { visible: "Satz 1 speichern", timeout: 90000 }
+- takeScreenshot: start
+- tapOn: "Gewicht erhöhen"
+- tapOn: "Gewicht erhöhen"
+- tapOn: "Satz 1 speichern"
+- tapOn: { text: "Allow|Erlauben", optional: true }
+- extendedWaitUntil: { visible: "Pause beenden", timeout: 15000 }
+- takeScreenshot: rest
+- tapOn: "Pause beenden"
+- assertVisible: "Satz 2 speichern"
+# A killed app keeps the set.
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "1 von 19 Sätzen", timeout: 60000 }
+- takeScreenshot: training
+- tapOn: "Verlauf"
+- assertVisible: "Bester Satz je Training"
+- takeScreenshot: history
+- tapOn: "Plan"
+- assertVisible: "Einheiten ändern"
+- takeScreenshot: plan
+- scrollUntilVisible: { element: "Übung hinzufügen", direction: DOWN }
+- tapOn: "Übung hinzufügen"
+- assertVisible: "113 Übungen.*"
+- takeScreenshot: sheet
+- tapOn: "Schließen"

@@ -1,0 +1,20 @@
+appId: com.danijelst.fitentry
+---
+- launchApp
+- extendedWaitUntil: { visible: "Einstellungen", timeout: 60000 }
+- tapOn: "Einstellungen"
+- assertVisible: "App-Sperre"
+- takeScreenshot: settings
+- scrollUntilVisible: { element: "Exportdatei öffnen", direction: DOWN }
+# The words stand next to a switch with the same name.
+- tapOn: { text: "Automatische Sicherung", index: 1 }
+- assertVisible: "Einschalten"
+- tapOn: { text: "Passwort, mindestens 12 Zeichen", index: 1 }
+- inputText: "Hantelbank-Test-2026"
+- tapOn: { text: "Passwort wiederholen", index: 1 }
+- inputText: "Hantelbank-Test-2026"
+- hideKeyboard: { optional: true }
+- takeScreenshot: password
+- tapOn: "Einschalten"
+- extendedWaitUntil: { visible: "Automatische Sicherung eingeschaltet.*", timeout: 60000 }
+- takeScreenshot: backup

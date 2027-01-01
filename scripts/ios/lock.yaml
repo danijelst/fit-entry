@@ -1,0 +1,7 @@
+appId: com.danijelst.fitentry
+---
+- launchApp
+# Touch ID hides the lock screen from Maestro, Face ID does not.
+- extendedWaitUntil: { visible: "Abbrechen|Fit Entry ist gesperrt", timeout: 90000 }
+- assertNotVisible: "Satz 1 speichern"
+- takeScreenshot: lock

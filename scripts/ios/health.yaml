@@ -1,0 +1,18 @@
+appId: com.danijelst.fitentry
+---
+- launchApp
+- extendedWaitUntil: { visible: "Gesundheit", timeout: 60000 }
+- tapOn: "Gesundheit"
+# That the system asks proves that the app has the right to ask.
+- extendedWaitUntil: { visible: "Select All.*", timeout: 60000 }
+- takeScreenshot: health-question
+# Maestro often loses sight of the system's question, so an answer is only tried. The log tells when it did not work.
+- tapOn: { text: "Select All.*", optional: true }
+- repeat:
+    times: 4
+    commands:
+      - swipe: { start: "40%,70%", end: "40%,30%" }
+- takeScreenshot: health-chosen
+- tapOn: { text: "Allow", optional: true }
+- extendedWaitUntil: { visible: "Körpergewicht", timeout: 20000, optional: true }
+- takeScreenshot: health
