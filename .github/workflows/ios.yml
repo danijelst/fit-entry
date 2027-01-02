@@ -73,6 +73,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # Before the long build, so that a failure here shows at once.
+      - name: Install the test tools
+        if: needs.version.outputs.tested != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet tesseract
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/Library/Caches/CocoaPods
@@ -99,34 +108,36 @@ jobs:
       # There is no paid Apple account, so nobody's certificate is in here. The tool that installs the app signs it again
       # and reads from this signature which rights the app needs.
       - name: Pack the app
-        id: pack
         run: bash scripts/ios/pack.sh build/Build/Products/Release-iphoneos/FitEntry.app ios/FitEntry/FitEntry.entitlements fit-entry.ipa
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
         with: { name: ipa, path: fit-entry.ipa, if-no-files-found: error }
+      # GitHub's storage did not answer once.
+      - if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: ipa, path: fit-entry.ipa, if-no-files-found: error, overwrite: true }
 
-      - name: Install Maestro
+      - name: Prepare the Mac for simulators
         if: needs.version.outputs.tested != 'true'
         run: |
           rm -rf build/Build/Intermediates.noindex
           sudo mdutil -a -i off > /dev/null # the search index of the Mac slows the simulators down
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet tesseract
           sudo ln -sfn "/var/db/timezone/zoneinfo/$(bash scripts/morning.sh)" /etc/localtime
           date
-          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
       - name: Use the app on an iPad
         if: needs.version.outputs.tested != 'true'
         run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" ipad
       - name: Use the app on an iPhone Duo
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' && needs.version.outputs.tested != 'true' }}
+        if: needs.version.outputs.tested != 'true'
         run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" duo
       - name: Use the app on an iPhone
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' && needs.version.outputs.tested != 'true' }}
+        if: needs.version.outputs.tested != 'true'
         run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" iphone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
+        continue-on-error: true
         with: { name: ios-test, path: device-test, if-no-files-found: ignore, include-hidden-files: true }
 
   release:
