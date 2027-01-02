@@ -165,5 +165,6 @@ jobs:
           VERSION: 0.2.${{ github.run_number }}
         run: |
           mv app-release.apk "fit-entry-$VERSION.apk"
-          gh release create "v$VERSION" "fit-entry-$VERSION.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          # A published release cannot be changed any more. So this is a draft, and the iOS workflow adds its app and publishes it.
+          gh release create "v$VERSION" "fit-entry-$VERSION.apk" --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Fit Entry $VERSION" --generate-notes
