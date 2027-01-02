@@ -14,5 +14,8 @@ appId: com.danijelst.fitentry
       - swipe: { start: "40%,70%", end: "40%,30%" }
 - takeScreenshot: health-chosen
 - tapOn: { text: "Allow|Continue", optional: true }
+# iOS 27 then asks how old the data may be.
+- tapOn: { text: "Past 30 Days and Future Data", optional: true }
+- tapOn: { text: "Allow", optional: true }
 - extendedWaitUntil: { visible: "Körpergewicht", timeout: 60000, optional: true }
 - takeScreenshot: health

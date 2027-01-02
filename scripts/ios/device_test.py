@@ -140,11 +140,8 @@ def flow(udid, key, name):
 
 
 def read(picture):
-    """The words in a picture."""
-    reader = f"{OUT}/../build/read"
-    if not os.path.exists(reader):
-        run("swiftc", "-O", f"{HERE}/read.swift", "-o", reader, timeout=300)
-    return run(reader, picture)
+    """The words in a picture. Apple's own text recognition does not work on these Macs, because they are virtual."""
+    return "\n".join(filter(str.strip, run("tesseract", picture, "-").split("\n")))
 
 
 def health(udid, key):
