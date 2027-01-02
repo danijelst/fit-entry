@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath("device-test")
 DEVICES = {
     "ipad": ("iPad (A16)", ["workout", "backup", "landscape"]),
-    "duo": ("iPhone Duo", ["workout", "health"]),
+    "duo": ("iPhone Duo", ["workout"]),
     "iphone": ("iPhone 17", ["workout"]),
 }
 failures = []
@@ -60,9 +60,10 @@ def notify(udid, *args):
 
 
 def settle():
-    """After its first start, a simulator keeps all cores busy for minutes, and then even small commands time out."""
-    end = time.time() + 300
-    while (load := os.getloadavg()[0]) > 2 * os.cpu_count() and time.time() < end:
+    """After its first start, a simulator keeps all cores busy for up to 20 minutes, and then even small commands time out.
+    Hundreds of processes wait at first. With a hundred or less, the tests ran well."""
+    end = time.time() + 1500
+    while (load := os.getloadavg()[0]) > 100 and time.time() < end:
         time.sleep(5)
     print(f"     load {load:.0f} on {os.cpu_count()} cores", flush=True)
 
@@ -138,16 +139,30 @@ def flow(udid, key, name):
         raise RuntimeError(f"{e}\nseen: {words(folder)}")
 
 
+def read(picture):
+    """The words in a picture."""
+    reader = f"{OUT}/../build/read"
+    if not os.path.exists(reader):
+        run("swiftc", "-O", f"{HERE}/read.swift", "-o", reader, timeout=300)
+    return run(reader, picture)
+
+
+def health(udid, key):
+    """Maestro cannot always answer the question. So the log tells what came after it."""
+    flow(udid, key, "health")
+    for picture in sorted(glob.glob(f"{OUT}/{key}-health/**/takeScreenshot/*.png", recursive=True)):
+        print(f"     {os.path.basename(picture)}: {' | '.join(read(picture).split(chr(10)))}", flush=True)
+
+
 def health_question(udid, key):
     """On an iPad, Maestro does not see the system's question at all, so this reads it from the picture.
     That the system asks proves that the app has the right to ask. The iPhone Duo tests the answer."""
     flow(udid, key, "ask-health")
-    reader, picture = f"{OUT}/../build/read", f"{OUT}/{key}-health-question.png"
-    run("swiftc", "-O", f"{HERE}/read.swift", "-o", reader, timeout=300)
+    picture = f"{OUT}/{key}-health-question.png"
     end = time.time() + 240
     while True:
         run("xcrun", "simctl", "io", udid, "screenshot", picture)
-        seen = run(reader, picture)
+        seen = read(picture)
         if "Select All" in seen:
             return
         if time.time() > end:
@@ -214,6 +229,8 @@ def main(app, key):
                     part(f, lambda: flow(udid, key, f))
                 if key == "ipad":
                     part("health question", lambda: health_question(udid, key))
+                if key == "duo":
+                    part("health", lambda: health(udid, key))
         part("files", lambda: files(udid, "backup" in flows))
         if key == "ipad":
             part("network and log", lambda: quiet(udid))

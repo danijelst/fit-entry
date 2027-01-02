@@ -109,6 +109,8 @@ jobs:
         run: |
           rm -rf build/Build/Intermediates.noindex
           sudo mdutil -a -i off > /dev/null # the search index of the Mac slows the simulators down
+          sudo ln -sfn "/var/db/timezone/zoneinfo/$(bash scripts/morning.sh)" /etc/localtime
+          date
           curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
