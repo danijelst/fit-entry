@@ -135,9 +135,15 @@ def step(text):
 
 
 def main(apk):
-    adb("root")
-    time.sleep(3)
-    adb("wait-for-device")
+    # Right after the start, the emulator may drop the connection once. So this asks again until the shell really is root.
+    for _ in range(20):
+        adb("wait-for-device")
+        adb("root", check=False)
+        time.sleep(3)
+        if adb("shell", "id", "-u", check=False).strip() == "0":
+            break
+    else:
+        raise RuntimeError("no root on the emulator")
     adb("install", "-r", apk)
     adb("logcat", "-c")
 
