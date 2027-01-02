@@ -1,7 +1,7 @@
 appId: com.danijelst.fitentry
 ---
 - launchApp
-- extendedWaitUntil: { visible: "Einstellungen", timeout: 60000 }
+- extendedWaitUntil: { visible: "Einstellungen", timeout: 240000 }
 - tapOn: "Einstellungen"
 - assertVisible: "App-Sperre"
 - takeScreenshot: settings
@@ -16,5 +16,5 @@ appId: com.danijelst.fitentry
 - hideKeyboard: { optional: true }
 - takeScreenshot: password
 - tapOn: "Einschalten"
-- extendedWaitUntil: { visible: "Automatische Sicherung eingeschaltet.*", timeout: 60000 }
+- extendedWaitUntil: { visible: "Automatische Sicherung eingeschaltet.*", timeout: 240000 }
 - takeScreenshot: backup

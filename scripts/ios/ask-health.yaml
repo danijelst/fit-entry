@@ -1,0 +1,5 @@
+appId: com.danijelst.fitentry
+---
+- launchApp
+- extendedWaitUntil: { visible: "Gesundheit", timeout: 240000 }
+- tapOn: "Gesundheit"

@@ -24,6 +24,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.latest.outputs.tag }}
+      tested: ${{ steps.look.outputs.tested }}
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
     steps:
       - id: latest
         env:
@@ -31,19 +36,52 @@ jobs:
         run: |
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[0].tag_name // "v0.2.0"')"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A merged pull request has already been used in the simulators with exactly these files.
+      - id: look
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          tree="$(api "commits/$GITHUB_SHA" .commit.tree.sha)"
+          for head in $(api "commits/$GITHUB_SHA/pulls" '.[] | select(.merged_at != null) | .head.sha'); do
+            passed="$(api "commits/$head/check-runs?check_name=ios&app_id=15368" '[.check_runs[] | select(.conclusion == "success")] | length')"
+            if [ "$(api "commits/$head" .commit.tree.sha)" = "$tree" ] && [ "$passed" -gt 0 ]; then
+              echo "Tested as $head"
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
 
-  build:
+  # One job for everything, because a free Mac is hard to get: GitHub drops a job that finds none within 15 minutes.
+  ios:
     needs: version
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       EXPO_NO_TELEMETRY: 1
       TAG: ${{ needs.version.outputs.tag }}
+      SIMULATOR_APP: build/Build/Products/Release-iphonesimulator/FitEntry.app
+      MAESTRO_CLI_NO_ANALYTICS: "true"
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+      MAESTRO_DISABLE_UPDATE_CHECK: "true"
+      # A fresh simulator can need longer than the 15 seconds that Maestro waits by default.
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
+      MAESTRO_VERSION: 2.13.0
+      MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # Before the long build, so that a failure here shows at once.
+      - name: Install the test tools
+        if: needs.version.outputs.tested != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet tesseract
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/Library/Caches/CocoaPods
@@ -61,9 +99,6 @@ jobs:
           xcodebuild -workspace ios/FitEntry.xcworkspace -scheme FitEntry -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
             build | xcbeautify --quiet --renderer github-actions
-          ditto -c -k --keepParent build/Build/Products/Release-iphonesimulator/FitEntry.app simulator.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with: { name: simulator, path: simulator.zip, if-no-files-found: error }
       - name: Build for devices
         run: |
           set -o pipefail
@@ -74,45 +109,39 @@ jobs:
       # and reads from this signature which rights the app needs.
       - name: Pack the app
         run: bash scripts/ios/pack.sh build/Build/Products/Release-iphoneos/FitEntry.app ios/FitEntry/FitEntry.entitlements fit-entry.ipa
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
         with: { name: ipa, path: fit-entry.ipa, if-no-files-found: error }
+      # GitHub's storage did not answer once.
+      - if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: ipa, path: fit-entry.ipa, if-no-files-found: error, overwrite: true }
 
-  device-test:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [ipad, duo, iphone]
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      MAESTRO_CLI_NO_ANALYTICS: "true"
-      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
-      MAESTRO_DISABLE_UPDATE_CHECK: "true"
-      # A fresh simulator can need longer than the 15 seconds that Maestro waits by default.
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
-      MAESTRO_VERSION: 2.13.0
-      MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with: { name: simulator }
-      - name: Install Maestro
+      - name: Prepare the Mac for simulators
+        if: needs.version.outputs.tested != 'true'
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Use the app
-        run: |
-          ditto -x -k simulator.zip app
-          python3 scripts/ios/device_test.py app/FitEntry.app ${{ matrix.device }}
+          rm -rf build/Build/Intermediates.noindex
+          sudo mdutil -a -i off > /dev/null # the search index of the Mac slows the simulators down
+          sudo ln -sfn "/var/db/timezone/zoneinfo/$(bash scripts/morning.sh)" /etc/localtime
+          date
+
+      - name: Use the app on an iPad
+        if: needs.version.outputs.tested != 'true'
+        run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" ipad
+      - name: Use the app on an iPhone Duo
+        if: needs.version.outputs.tested != 'true'
+        run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" duo
+      - name: Use the app on an iPhone
+        if: needs.version.outputs.tested != 'true'
+        run: python3 scripts/ios/device_test.py "$SIMULATOR_APP" iphone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
-        with: { name: "ios-${{ matrix.device }}", path: device-test, if-no-files-found: ignore, include-hidden-files: true }
+        continue-on-error: true
+        with: { name: ios-test, path: device-test, if-no-files-found: ignore, include-hidden-files: true }
 
   release:
-    needs: [version, build, device-test]
+    needs: [version, ios]
     if: github.event_name != 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -21,7 +21,8 @@ nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-
 
 for _ in $(seq 120); do
   if [ "$("$adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then
-    echo "emulator is ready"
+    "$adb" shell cmd alarm set-timezone "$(bash "$(dirname "$0")/morning.sh")"
+    echo "emulator is ready, $("$adb" shell date)"
     exit 0
   fi
   sleep 3

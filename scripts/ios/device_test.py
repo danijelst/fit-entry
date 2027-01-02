@@ -13,8 +13,8 @@ APP = "com.danijelst.fitentry"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath("device-test")
 DEVICES = {
-    "ipad": ("iPad (A16)", ["workout", "backup", "landscape", "health"]),
-    "duo": ("iPhone Duo", ["workout", "health"]),
+    "ipad": ("iPad (A16)", ["workout", "backup", "landscape"]),
+    "duo": ("iPhone Duo", ["workout"]),
     "iphone": ("iPhone 17", ["workout"]),
 }
 failures = []
@@ -56,7 +56,16 @@ def find_device(name):
 
 
 def notify(udid, *args):
-    run("xcrun", "simctl", "spawn", udid, "notifyutil", *args, timeout=60)
+    run("xcrun", "simctl", "spawn", udid, "notifyutil", *args, timeout=180)
+
+
+def settle():
+    """After its first start, a simulator keeps all cores busy for up to 20 minutes, and then even small commands time out.
+    Hundreds of processes wait at first. With a hundred or less, the tests ran well."""
+    end = time.time() + 1500
+    while (load := os.getloadavg()[0]) > 100 and time.time() < end:
+        time.sleep(5)
+    print(f"     load {load:.0f} on {os.cpu_count()} cores", flush=True)
 
 
 def enroll(udid):
@@ -106,16 +115,56 @@ def words(folder):
     return "; ".join(found)
 
 
+def maestro(udid, folder, name):
+    """On a busy Mac, Maestro sometimes cannot find the simulator and ends before the first step. Only then it may try again."""
+    for attempt in range(3):
+        try:
+            return run("maestro", "--device", udid, "test", "--test-output-dir", folder, f"{HERE}/{name}.yaml", timeout=900)
+        except Exception:
+            if attempt == 2 or glob.glob(f"{folder}/*/{name}/commands.json"):
+                raise
+            print(f"     {name}: Maestro did not start, once more", flush=True)
+            settle()
+
+
 def flow(udid, key, name):
     folder = f"{OUT}/{key}-{name}"
     try:
-        out = run("maestro", "--device", udid, "test", "--test-output-dir", folder, f"{HERE}/{name}.yaml", timeout=420)
+        out = maestro(udid, folder, name)
         for line in out.splitlines():
             if "WARNED" in line:
                 print(f"     {line.strip()}", flush=True)
     except Exception as e:
         run("xcrun", "simctl", "io", udid, "screenshot", f"{folder}-FAILED.png", check=False)
         raise RuntimeError(f"{e}\nseen: {words(folder)}")
+
+
+def read(picture):
+    """The words in a picture. Apple's own text recognition does not work on these Macs, because they are virtual."""
+    return "\n".join(filter(str.strip, run("tesseract", picture, "-").split("\n")))
+
+
+def health(udid, key):
+    """Maestro cannot always answer the question. So the log tells what came after it."""
+    flow(udid, key, "health")
+    for picture in sorted(glob.glob(f"{OUT}/{key}-health/**/takeScreenshot/*.png", recursive=True)):
+        print(f"     {os.path.basename(picture)}: {' | '.join(read(picture).split(chr(10)))}", flush=True)
+
+
+def health_question(udid, key):
+    """On an iPad, Maestro does not see the system's question at all, so this reads it from the picture.
+    That the system asks proves that the app has the right to ask. The iPhone Duo tests the answer."""
+    flow(udid, key, "ask-health")
+    picture = f"{OUT}/{key}-health-question.png"
+    end = time.time() + 240
+    while True:
+        run("xcrun", "simctl", "io", udid, "screenshot", picture)
+        seen = read(picture)
+        if "Select All" in seen:
+            return
+        if time.time() > end:
+            raise RuntimeError(f"no question about health data, seen: {seen}")
+        time.sleep(3)
 
 
 def kept_from_backups(path):
@@ -159,12 +208,15 @@ def quiet(udid):
 def main(app, key):
     os.makedirs(OUT, exist_ok=True)
     name, flows = DEVICES[key]
+    run("xcrun", "simctl", "shutdown", "all")
     udid = find_device(name)
 
     def boot():
-        run("xcrun", "simctl", "bootstatus", udid, "-b", timeout=300)
+        run("xcrun", "simctl", "bootstatus", udid, "-b", timeout=600)
+        settle()
         enroll(udid)
-        run("xcrun", "simctl", "install", udid, app)
+        run("xcrun", "simctl", "install", udid, app, timeout=300)
+        settle()
 
     if part(f"start {name}", boot):
         part("lock", lambda: flow(udid, key, "lock"))
@@ -172,9 +224,14 @@ def main(app, key):
             if part(flows[0], lambda: flow(udid, key, flows[0])):
                 for f in flows[1:]:
                     part(f, lambda: flow(udid, key, f))
+                if key == "ipad":
+                    part("health question", lambda: health_question(udid, key))
+                if key == "duo":
+                    part("health", lambda: health(udid, key))
         part("files", lambda: files(udid, "backup" in flows))
         if key == "ipad":
             part("network and log", lambda: quiet(udid))
+    run("xcrun", "simctl", "shutdown", "all", check=False)
     if failures:
         sys.exit(f"failed: {', '.join(failures)}")
 

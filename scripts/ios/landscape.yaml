@@ -1,7 +1,7 @@
 appId: com.danijelst.fitentry
 ---
 - launchApp
-- extendedWaitUntil: { visible: "1 von 19 Sätzen", timeout: 60000 }
+- extendedWaitUntil: { visible: "1 von 19 Sätzen", timeout: 240000 }
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd: { timeout: 5000 }
 - takeScreenshot: landscape-training
