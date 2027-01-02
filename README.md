@@ -46,13 +46,13 @@ npm run web                                    # layout preview only, not encryp
 
 ## Releases
 
-Changes reach `main` through pull requests. Every push to a branch builds an APK and tests it on an emulator. Merging builds the APK again with the release key and publishes it as a GitHub release. The emulator test is repeated only if the merged files differ from the tested ones.
+Changes reach `main` through pull requests. Every push to a branch builds an APK and tests it on an emulator. Merging builds the APK again with the release key and drafts a GitHub release. The emulator test is repeated only if the merged files differ from the tested ones.
 
 Android only updates an app if the new APK has the same signature. Releases are therefore signed with one permanent key from the repository secret `SIGNING_KEY`, in the form `<password>:<PKCS12 file in Base64>` with the alias `fit-entry`. Keep a copy outside GitHub: without it, an update means uninstalling the app and restoring a backup. APKs from other branches carry a public debug key and cannot be updated to a release.
 
 ### iOS
 
-The workflow `iOS` builds an IPA and uses the app in simulators of an iPad, an iPhone and a closed iPhone Duo. The simulator cannot be opened from a script, so check the inner display by hand. On `main` it runs after the Android workflow and adds the IPA to the release that the other one made.
+The workflow `iOS` builds an IPA and uses the app in simulators of an iPad, an iPhone and a closed iPhone Duo. The simulator cannot be opened from a script, so check the inner display by hand. On `main` it runs after the Android workflow, adds the IPA to the draft and publishes the release, which cannot be changed afterwards. If the iOS build fails, the release holds only the APK.
 
 There is no paid Apple account behind the app. The IPA carries no certificate, and whoever installs it signs it with their own. Two things follow:
 
